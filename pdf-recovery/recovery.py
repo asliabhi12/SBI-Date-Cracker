@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 from typing import Iterable, Optional, Tuple
@@ -12,6 +13,23 @@ from config import PROGRESS_INTERVAL, get_logger
 from utils import Timer, format_date, format_elapsed
 
 logger = get_logger()
+
+
+@dataclass(frozen=True)
+class RecoveryResult:
+    """Outcome of a successful recovery run.
+
+    Attributes:
+        password: The discovered password.
+        date: The calendar date encoded in the password.
+        attempts: Number of candidates tried before the match (inclusive).
+        elapsed_seconds: Wall-clock time spent recovering, in seconds.
+    """
+
+    password: str
+    date: date
+    attempts: int
+    elapsed_seconds: float
 
 
 class PDFRecoveryEngine:
@@ -75,23 +93,30 @@ class PDFRecoveryEngine:
             format_date(last_date),
         )
 
-    def recover(self) -> Optional[str]:
+    def recover(self) -> Optional[RecoveryResult]:
         """Try candidates until one succeeds or the keyspace is exhausted.
 
         Returns:
-            The discovered password, or ``None`` if none matched.
+            A :class:`RecoveryResult` for the first match, or ``None`` if no
+            candidate password matched.
         """
         with self._timer:
             for attempts, (password, when) in enumerate(self.candidates, start=1):
                 if self.try_password(password):
+                    elapsed = self._timer.elapsed
                     logger.info(
                         "FOUND password '%s' (date %s) after %d attempts in %s",
                         password,
                         format_date(when),
                         attempts,
-                        format_elapsed(self._timer.elapsed),
+                        format_elapsed(elapsed),
                     )
-                    return password
+                    return RecoveryResult(
+                        password=password,
+                        date=when,
+                        attempts=attempts,
+                        elapsed_seconds=elapsed,
+                    )
                 if attempts % self.progress_interval == 0:
                     self.progress(attempts, password, when)
         logger.info("No candidate password matched.")

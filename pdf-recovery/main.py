@@ -42,8 +42,8 @@ def run() -> int:
     logger.info("Trying %d candidate passwords...", total)
 
     engine = PDFRecoveryEngine(args.pdf, candidates, total=total)
-    password = engine.recover()
-    return EXIT_FOUND if password is not None else EXIT_NOT_FOUND
+    result = engine.recover()
+    return EXIT_FOUND if result is not None else EXIT_NOT_FOUND
 
 
 def main() -> int:
