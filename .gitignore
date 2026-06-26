@@ -1,14 +1,23 @@
+# ========================================
+# Python
+# ========================================
 __pycache__/
 *.py[cod]
 *$py.class
 *.so
+*.pyd
+*.pyo
 
-# Distribution / packaging
+# ========================================
+# Distribution / Packaging
+# ========================================
 build/
 dist/
+*.egg
 *.egg-info/
 .eggs/
 pip-wheel-metadata/
+wheels/
 
 # ========================================
 # Virtual Environments
@@ -26,34 +35,44 @@ ENV/
 !.env.example
 
 # ========================================
-# IDEs
+# IDEs / Editors
 # ========================================
 .vscode/
 .idea/
 *.swp
 *.swo
+*.code-workspace
 
 # ========================================
-# macOS
+# macOS / Windows
 # ========================================
 .DS_Store
+Thumbs.db
+Desktop.ini
 
 # ========================================
 # Logs
 # ========================================
 logs/
 *.log
+*.out
+*.err
 
 # ========================================
 # Test & Coverage
 # ========================================
 .pytest_cache/
 .coverage
+.coverage.*
 coverage.xml
 htmlcov/
 .tox/
+.nox/
 .mypy_cache/
+.pyre/
+.pytype/
 .ruff_cache/
+.cache/
 
 # ========================================
 # Temporary Files
@@ -61,27 +80,7 @@ htmlcov/
 tmp/
 temp/
 *.tmp
-
-# ========================================
-# Uploaded PDFs (Don't Commit User Files)
-# ========================================
-uploads/
-results/
-output/
-recovered/
-downloads/
-
-# ========================================
-# Generated Test Files
-# ========================================
-*.pdf
-!sample.pdf
-!tests/sample.pdf
-
-# ========================================
-# OS Files
-# ========================================
-Thumbs.db
+*.bak
 
 # ========================================
 # Jupyter
@@ -89,7 +88,79 @@ Thumbs.db
 .ipynb_checkpoints/
 
 # ========================================
-# Local Database (Future)
+# Local Database
 # ========================================
 *.db
 *.sqlite3
+
+# ========================================
+# Uploaded / Generated Files
+# ========================================
+uploads/
+downloads/
+results/
+output/
+recovered/
+exports/
+
+# ========================================
+# Generated PDFs
+# ========================================
+*.pdf
+!sample.pdf
+!tests/sample.pdf
+!README.pdf
+
+# ========================================
+# Archive Files
+# ========================================
+*.zip
+*.tar
+*.tar.gz
+*.7z
+*.rar
+
+# ========================================
+# Docker
+# ========================================
+.dockerignore
+docker-compose.override.yml
+
+# ========================================
+# FastAPI
+# ========================================
+instance/
+static/generated/
+
+# ========================================
+# PyInstaller
+# ========================================
+*.spec
+
+# ========================================
+# Python Version Managers
+# ========================================
+.python-version
+
+# ========================================
+# Type Checker
+# ========================================
+.dmypy.json
+dmypy.json
+
+# ========================================
+# Local Secrets
+# ========================================
+secrets/
+*.pem
+*.key
+*.crt
+*.pfx
+
+# ========================================
+# Miscellaneous
+# ========================================
+*.pid
+*.seed
+
+node_modules/
