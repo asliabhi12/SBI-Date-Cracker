@@ -5,17 +5,17 @@ from __future__ import annotations
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile, status
 from pydantic import ValidationError
 
-import pikepdf
-
 from app.config import get_logger
 from app.models.request import RecoveryRequest
 from app.models.response import (
     HealthResponse,
-    RecoveryFailure,
-    RecoverySuccess,
+    JobCreated,
+    JobStatusResponse,
 )
-from app.services.recovery_service import recover_password
-from app.utils.file_handling import saved_upload
+from app.services.jobs import Job, JobStatus, job_store
+from app.services.recovery_service import validate_and_count
+from app.services.worker import start_job
+from app.utils.file_handling import persist_upload, remove_file
 
 logger = get_logger()
 
@@ -75,53 +75,87 @@ def _ensure_pdf(upload: UploadFile) -> None:
         )
 
 
-@router.post(
-    "/recover",
-    response_model=RecoverySuccess | RecoveryFailure,
-    tags=["recovery"],
-)
+@router.post("/recover", response_model=JobCreated, tags=["recovery"])
 def recover(
     file: UploadFile = File(..., description="The password-protected PDF."),
     prefix: str = Form(..., description="Static prefix prepended to DDMMYY."),
     start_year: int = Form(..., description="First year of the search range."),
     end_year: int = Form(..., description="Last year of the search range."),
-) -> RecoverySuccess | RecoveryFailure:
-    """Attempt to recover a PDF password using the ``PREFIX + DDMMYY`` pattern.
+) -> JobCreated:
+    """Queue an asynchronous password-recovery job and return its job ID.
 
-    The uploaded file is saved to disk, processed by the Phase 1 engine, and
-    deleted before the response is returned.
+    Input is validated synchronously, so bad requests fail fast with an HTTP
+    error. On success the upload is saved and a background worker begins trying
+    candidates of the form ``PREFIX + DDMMYY`` across the year range. Poll
+    ``GET /jobs/{jobId}`` for progress and the final result.
     """
     _ensure_pdf(file)
     request = _build_request(prefix, start_year, end_year)
 
     try:
-        with saved_upload(file) as pdf_path:
-            result = recover_password(pdf_path, request)
+        total = validate_and_count(request)
     except ValueError as exc:
-        # Year bounds or other input-level problems.
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
         ) from exc
-    except pikepdf.PdfError as exc:
-        logger.warning("Rejected unreadable PDF: %s", exc)
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="The uploaded file is not a valid or readable PDF.",
-        ) from exc
-    except Exception as exc:  # noqa: BLE001 - surface as a clean 500.
-        logger.exception("Unexpected error during recovery.")
+
+    # Save the upload only after validation passes; the worker owns its cleanup.
+    pdf_path = persist_upload(file)
+    job = job_store.create(total=total)
+    try:
+        start_job(job.id, pdf_path, request, job_store)
+    except Exception:  # noqa: BLE001 - thread failed to launch; don't leak the file.
+        remove_file(pdf_path)
+        job_store.mark_failed(job.id, "Failed to start recovery job.")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="An unexpected error occurred during recovery.",
-        ) from exc
+            detail="Failed to start recovery job.",
+        )
 
-    if result is None:
-        return RecoveryFailure(success=False, message="Password not found.")
+    return JobCreated(jobId=job.id)
 
-    return RecoverySuccess(
-        success=True,
-        password=result.password,
-        date=result.date,
-        attempts=result.attempts,
-        elapsed_seconds=round(result.elapsed_seconds, 2),
+
+def _to_status_response(job: Job) -> JobStatusResponse:
+    """Map a :class:`Job` to its status-appropriate response payload.
+
+    Unset fields are omitted by the endpoint's ``response_model_exclude_none``,
+    so each status yields a minimal payload matching the API contract.
+    """
+    if job.status is JobStatus.COMPLETED:
+        return JobStatusResponse(
+            status=job.status.value,
+            password=job.password,
+            date=job.date,
+            elapsed=job.elapsed_seconds,
+            attempts=job.attempts,
+        )
+    if job.status is JobStatus.FAILED:
+        return JobStatusResponse(status=job.status.value, message=job.message)
+    # queued / running: report live progress.
+    return JobStatusResponse(
+        status=job.status.value,
+        progress=job.progress,
+        attempts=job.attempts,
+        total=job.total,
     )
+
+
+@router.get(
+    "/jobs/{job_id}",
+    response_model=JobStatusResponse,
+    response_model_exclude_none=True,
+    tags=["recovery"],
+)
+def job_status(job_id: str) -> JobStatusResponse:
+    """Return the current state of a recovery job.
+
+    Raises:
+        HTTPException: ``404`` if no job with ``job_id`` exists.
+    """
+    job = job_store.get(job_id)
+    if job is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Job not found."
+        )
+    return _to_status_response(job)
+

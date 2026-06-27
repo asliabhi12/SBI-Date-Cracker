@@ -1,10 +1,10 @@
 /**
  * Type definitions mirroring the FastAPI backend contract.
  *
- * The `POST /recover` endpoint returns HTTP 200 for both outcomes, with the
- * `success` flag discriminating between a found password and an exhausted
- * search. Validation and server errors arrive as non-2xx responses carrying
- * FastAPI's `{ detail }` payload.
+ * Recovery is asynchronous: `POST /recover` validates the request and returns
+ * a `jobId`, then the client polls `GET /jobs/{jobId}` until the job reaches a
+ * terminal `completed` or `failed` state. Validation errors still arrive as
+ * non-2xx responses carrying FastAPI's `{ detail }` payload.
  */
 
 /** Form values collected from the user before a recovery request. */
@@ -14,24 +14,32 @@ export interface RecoveryRequest {
   endYear: number;
 }
 
-/** Returned with HTTP 200 when a matching password is found. */
-export interface RecoverySuccess {
-  success: true;
-  password: string;
+/** Returned by `POST /recover` once a background job is queued. */
+export interface JobCreated {
+  jobId: string;
+}
+
+/** Lifecycle states a recovery job moves through. */
+export type JobStatusName = "queued" | "running" | "completed" | "failed";
+
+/**
+ * State of a recovery job from `GET /jobs/{jobId}`.
+ *
+ * Fields are status-dependent and omitted by the backend when unset:
+ * progress/attempts/total appear while queued or running, password/date/
+ * elapsed on completion, and message on failure.
+ */
+export interface JobStatus {
+  status: JobStatusName;
+  progress?: number;
+  attempts?: number;
+  total?: number;
+  password?: string;
   /** ISO date string (e.g. "1984-07-15") encoded in the password. */
-  date: string;
-  attempts: number;
-  elapsed_seconds: number;
+  date?: string;
+  elapsed?: number;
+  message?: string;
 }
-
-/** Returned with HTTP 200 when no candidate password matches. */
-export interface RecoveryFailure {
-  success: false;
-  message: string;
-}
-
-/** Discriminated union of the two possible HTTP 200 payloads. */
-export type RecoveryResponse = RecoverySuccess | RecoveryFailure;
 
 /** FastAPI error payload shape for non-2xx responses. */
 export interface RecoveryError {

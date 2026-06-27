@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date as date_type
+from typing import Optional
 
 from pydantic import BaseModel, Field
 
@@ -13,23 +14,44 @@ class HealthResponse(BaseModel):
     status: str = Field("ok", description="Service health indicator.")
 
 
-class RecoverySuccess(BaseModel):
-    """Returned when a matching password is found."""
+class JobCreated(BaseModel):
+    """Returned by ``POST /recover`` once a background job is queued."""
 
-    success: bool = Field(True, description="Always ``True`` for this model.")
-    password: str = Field(..., description="The recovered password.")
-    date: date_type = Field(..., description="Date encoded in the password.")
-    attempts: int = Field(..., description="Candidates tried before the match.")
-    elapsed_seconds: float = Field(
-        ..., description="Wall-clock recovery time in seconds."
+    jobId: str = Field(..., description="Identifier used to poll job status.")
+
+
+class JobStatusResponse(BaseModel):
+    """State of a recovery job, returned by ``GET /jobs/{jobId}``.
+
+    Fields are status-dependent: progress/attempts/total appear while running,
+    the password/date/elapsed appear on completion, and message appears on
+    failure. ``None`` fields are omitted from the serialized response so each
+    status returns a clean, minimal payload.
+    """
+
+    status: str = Field(..., description="queued | running | completed | failed.")
+    progress: Optional[int] = Field(
+        None, description="Completion percentage (0–100)."
+    )
+    attempts: Optional[int] = Field(
+        None, description="Candidates tried so far."
+    )
+    total: Optional[int] = Field(
+        None, description="Total candidates in the search space."
+    )
+    password: Optional[str] = Field(
+        None, description="Recovered password (completed jobs only)."
+    )
+    date: Optional[date_type] = Field(
+        None, description="Date encoded in the password (completed jobs only)."
+    )
+    elapsed: Optional[float] = Field(
+        None, description="Wall-clock recovery time in seconds."
+    )
+    message: Optional[str] = Field(
+        None, description="Reason for a failed run."
     )
 
-
-class RecoveryFailure(BaseModel):
-    """Returned when no candidate password matches."""
-
-    success: bool = Field(False, description="Always ``False`` for this model.")
-    message: str = Field("Password not found.", description="Human-readable reason.")
 
 
 class ErrorResponse(BaseModel):

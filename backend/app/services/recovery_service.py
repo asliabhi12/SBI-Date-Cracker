@@ -7,8 +7,9 @@ inputs against the engine's bounds, drives the existing
 
 from __future__ import annotations
 
+from datetime import date
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Iterator, Optional, Tuple
 
 # Importing app.config first puts the Phase 1 engine directory on sys.path.
 from app.config import get_logger
@@ -20,6 +21,41 @@ from password_generator import count_candidates, generate_passwords
 from recovery import PDFRecoveryEngine, RecoveryResult
 
 logger = get_logger()
+
+#: A callback invoked with the number of candidates consumed so far.
+ProgressCallback = Callable[[int], None]
+
+#: Emit a progress callback at most once per this many candidates, to keep
+#: store updates cheap while staying responsive to a 1s frontend poll.
+_PROGRESS_EVERY = 50
+
+
+def _counting(
+    candidates: Iterator[Tuple[str, date]],
+    on_progress: ProgressCallback,
+) -> Iterator[Tuple[str, date]]:
+    """Yield from ``candidates``, reporting how many have been consumed.
+
+    The Phase 1 engine pulls candidates one at a time, so wrapping the iterator
+    lets us observe live progress without modifying the engine. ``on_progress``
+    fires every :data:`_PROGRESS_EVERY` items and once more for the final item.
+
+    Args:
+        candidates: The underlying ``(password, date)`` generator.
+        on_progress: Called with the running count of consumed candidates.
+
+    Yields:
+        Each candidate, unchanged.
+    """
+    count = 0
+    for item in candidates:
+        count += 1
+        if count % _PROGRESS_EVERY == 0:
+            on_progress(count)
+        yield item
+    # Report the final tally so the last partial batch is not lost.
+    if count % _PROGRESS_EVERY != 0:
+        on_progress(count)
 
 
 def _validate_years(start_year: int, end_year: int) -> None:
@@ -39,12 +75,38 @@ def _validate_years(start_year: int, end_year: int) -> None:
             )
 
 
-def recover_password(pdf_path: Path, request: RecoveryRequest) -> Optional[RecoveryResult]:
+def validate_and_count(request: RecoveryRequest) -> int:
+    """Validate year bounds and return the candidate count for a request.
+
+    Called synchronously by the API before a background job is created, so
+    bad input is rejected with an HTTP error rather than failing inside the
+    worker thread.
+
+    Args:
+        request: Validated recovery parameters.
+
+    Returns:
+        The total number of candidates the run will try.
+
+    Raises:
+        ValueError: If a year falls outside the supported bounds.
+    """
+    _validate_years(request.start_year, request.end_year)
+    return count_candidates(request.start_year, request.end_year)
+
+
+def recover_password(
+    pdf_path: Path,
+    request: RecoveryRequest,
+    on_progress: Optional[ProgressCallback] = None,
+) -> Optional[RecoveryResult]:
     """Run the Phase 1 engine for the given file and parameters.
 
     Args:
         pdf_path: Path to the saved, password-protected PDF.
         request: Validated recovery parameters (prefix and year range).
+        on_progress: Optional callback receiving the running attempt count as
+            the engine consumes candidates. Used for live progress tracking.
 
     Returns:
         A :class:`RecoveryResult` on success, or ``None`` if no candidate
@@ -59,6 +121,8 @@ def recover_password(pdf_path: Path, request: RecoveryRequest) -> Optional[Recov
     candidates = generate_passwords(
         request.prefix, request.start_year, request.end_year
     )
+    if on_progress is not None:
+        candidates = _counting(candidates, on_progress)
 
     logger.info(
         "Recovery started: pattern %sDDMMYY, years %d..%d (%d candidates)",

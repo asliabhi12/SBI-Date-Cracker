@@ -10,10 +10,11 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import type { RecoverySuccess } from "@/types/recovery";
+import type { JobStatus } from "@/types/recovery";
 
 interface ResultCardProps {
-  result: RecoverySuccess;
+  /** A completed job carrying the recovered password and metadata. */
+  result: JobStatus;
 }
 
 /** Format an ISO date string (YYYY-MM-DD) as e.g. "15 Jul 1984". */
@@ -45,7 +46,7 @@ export function ResultCard({ result }: ResultCardProps) {
 
   const copyPassword = async () => {
     try {
-      await navigator.clipboard.writeText(result.password);
+      await navigator.clipboard.writeText(result.password ?? "");
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2000);
     } catch {
@@ -72,14 +73,14 @@ export function ResultCard({ result }: ResultCardProps) {
         </div>
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-          <Field label="Birth Date" value={formatDate(result.date)} />
+          <Field label="Birth Date" value={formatDate(result.date ?? "")} />
           <Field
             label="Attempts"
-            value={result.attempts.toLocaleString("en-US")}
+            value={(result.attempts ?? 0).toLocaleString("en-US")}
           />
           <Field
             label="Elapsed Time"
-            value={`${result.elapsed_seconds.toFixed(2)} sec`}
+            value={`${(result.elapsed ?? 0).toFixed(2)} sec`}
           />
         </div>
 

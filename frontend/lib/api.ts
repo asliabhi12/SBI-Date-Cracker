@@ -11,9 +11,10 @@ import axios, { AxiosError } from "axios";
 
 import type {
   HealthResponse,
+  JobCreated,
+  JobStatus,
   RecoveryError,
   RecoveryRequest,
-  RecoveryResponse,
 } from "@/types/recovery";
 
 const baseURL =
@@ -46,15 +47,16 @@ export async function healthCheck(): Promise<HealthResponse> {
 }
 
 /**
- * Submit a PDF and search parameters to the recovery endpoint.
+ * Submit a PDF and search parameters to start a recovery job.
  *
- * Resolves with the backend's HTTP 200 payload (success or failure). Rejects
- * with an `Error` carrying a friendly message for validation/server errors.
+ * Resolves with the new job's `jobId`. Rejects with an `Error` carrying a
+ * friendly message for validation/server errors. Poll {@link getJobStatus}
+ * with the returned id to track progress.
  */
-export async function recoverPassword(
+export async function startRecovery(
   file: File,
   request: RecoveryRequest,
-): Promise<RecoveryResponse> {
+): Promise<string> {
   const formData = new FormData();
   formData.append("file", file);
   formData.append("prefix", request.prefix);
@@ -62,9 +64,23 @@ export async function recoverPassword(
   formData.append("end_year", String(request.endYear));
 
   try {
-    const { data } = await client.post<RecoveryResponse>(
-      "/recover",
-      formData,
+    const { data } = await client.post<JobCreated>("/recover", formData);
+    return data.jobId;
+  } catch (error) {
+    throw new Error(toErrorMessage(error));
+  }
+}
+
+/**
+ * Fetch the current state of a recovery job.
+ *
+ * Rejects with an `Error` carrying a friendly message if the job is unknown
+ * or the service is unreachable.
+ */
+export async function getJobStatus(jobId: string): Promise<JobStatus> {
+  try {
+    const { data } = await client.get<JobStatus>(
+      `/jobs/${encodeURIComponent(jobId)}`,
     );
     return data;
   } catch (error) {
