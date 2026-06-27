@@ -49,14 +49,14 @@ export async function healthCheck(): Promise<HealthResponse> {
 /**
  * Submit a PDF and search parameters to start a recovery job.
  *
- * Resolves with the new job's `jobId`. Rejects with an `Error` carrying a
+ * Resolves with the `JobCreated` response object. Rejects with an `Error` carrying a
  * friendly message for validation/server errors. Poll {@link getJobStatus}
- * with the returned id to track progress.
+ * if `isEncrypted` is true and `jobId` is present.
  */
 export async function startRecovery(
   file: File,
   request: RecoveryRequest,
-): Promise<string> {
+): Promise<JobCreated> {
   const formData = new FormData();
   formData.append("file", file);
   formData.append("prefix", request.prefix);
@@ -65,7 +65,7 @@ export async function startRecovery(
 
   try {
     const { data } = await client.post<JobCreated>("/recover", formData);
-    return data.jobId;
+    return data;
   } catch (error) {
     throw new Error(toErrorMessage(error));
   }

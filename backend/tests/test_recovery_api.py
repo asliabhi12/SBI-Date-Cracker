@@ -43,6 +43,22 @@ def encrypted_pdf(tmp_path: Path) -> Path:
     return path
 
 
+def _make_unprotected_pdf(path: Path) -> None:
+    """Write a minimal one-page unencrypted PDF."""
+    pdf = pikepdf.new()
+    pdf.add_blank_page(page_size=(200, 200))
+    pdf.save(path)
+
+
+@pytest.fixture
+def unprotected_pdf(tmp_path: Path) -> Path:
+    """A real unencrypted PDF."""
+    path = tmp_path / "plain.pdf"
+    _make_unprotected_pdf(path)
+    return path
+
+
+
 def _wait_for_terminal(job_id: str, timeout: float = 10.0) -> dict:
     """Poll ``GET /jobs/{job_id}`` until completed/failed or timeout."""
     deadline = time.time() + timeout
@@ -159,6 +175,15 @@ def test_start_after_end_year_rejected(encrypted_pdf: Path) -> None:
 def test_year_out_of_bounds_rejected(encrypted_pdf: Path) -> None:
     status_code, _ = _start(encrypted_pdf, start_year=1800, end_year=1800)
     assert status_code == 400
+
+
+def test_recover_unprotected_pdf(unprotected_pdf: Path) -> None:
+    status_code, body = _start(unprotected_pdf)
+    assert status_code == 200
+    assert body["isEncrypted"] is False
+    assert "jobId" not in body
+    assert body["message"] == "This PDF is not password protected. No recovery is required."
+
 
 
 # --- Job store unit tests ---------------------------------------------------

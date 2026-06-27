@@ -15,9 +15,19 @@ class HealthResponse(BaseModel):
 
 
 class JobCreated(BaseModel):
-    """Returned by ``POST /recover`` once a background job is queued."""
+    """Returned by ``POST /recover`` once a background job is queued or checked."""
 
-    jobId: str = Field(..., description="Identifier used to poll job status.")
+    jobId: Optional[str] = Field(
+        None, description="Identifier used to poll job status."
+    )
+    isEncrypted: bool = Field(
+        True,
+        description="Whether the document is password-protected and a recovery job was started.",
+    )
+    message: Optional[str] = Field(
+        None, description="Informational message if document is not password-protected."
+    )
+
 
 
 class JobStatusResponse(BaseModel):

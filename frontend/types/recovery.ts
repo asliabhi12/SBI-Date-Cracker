@@ -14,9 +14,11 @@ export interface RecoveryRequest {
   endYear: number;
 }
 
-/** Returned by `POST /recover` once a background job is queued. */
+/** Returned by `POST /recover` once a background job is queued or checked. */
 export interface JobCreated {
-  jobId: string;
+  jobId?: string;
+  isEncrypted: boolean;
+  message?: string;
 }
 
 /** Lifecycle states a recovery job moves through. */

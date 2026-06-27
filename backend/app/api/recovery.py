@@ -5,6 +5,8 @@ from __future__ import annotations
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile, status
 from pydantic import ValidationError
 
+import pikepdf
+
 from app.config import get_logger
 from app.models.request import RecoveryRequest
 from app.models.response import (
@@ -75,7 +77,12 @@ def _ensure_pdf(upload: UploadFile) -> None:
         )
 
 
-@router.post("/recover", response_model=JobCreated, tags=["recovery"])
+@router.post(
+    "/recover",
+    response_model=JobCreated,
+    response_model_exclude_none=True,
+    tags=["recovery"],
+)
 def recover(
     file: UploadFile = File(..., description="The password-protected PDF."),
     prefix: str = Form(..., description="Static prefix prepended to DDMMYY."),
@@ -99,8 +106,31 @@ def recover(
             status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
         ) from exc
 
-    # Save the upload only after validation passes; the worker owns its cleanup.
+    # Save the upload only after validation passes.
     pdf_path = persist_upload(file)
+
+    try:
+        with pikepdf.open(pdf_path):
+            is_encrypted = False
+    except pikepdf.PasswordError:
+        is_encrypted = True
+    except pikepdf.PdfError as exc:
+        remove_file(pdf_path)
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="The uploaded file is not a valid or readable PDF.",
+        ) from exc
+    except Exception:
+        remove_file(pdf_path)
+        raise
+
+    if not is_encrypted:
+        remove_file(pdf_path)
+        return JobCreated(
+            isEncrypted=False,
+            message="This PDF is not password protected. No recovery is required.",
+        )
+
     job = job_store.create(total=total)
     try:
         start_job(job.id, pdf_path, request, job_store)
@@ -112,7 +142,7 @@ def recover(
             detail="Failed to start recovery job.",
         )
 
-    return JobCreated(jobId=job.id)
+    return JobCreated(jobId=job.id, isEncrypted=True)
 
 
 def _to_status_response(job: Job) -> JobStatusResponse:

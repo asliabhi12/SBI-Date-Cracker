@@ -7,6 +7,7 @@ import { RecoveryForm } from "@/components/RecoveryForm";
 import { ProgressCard } from "@/components/ProgressCard";
 import { ResultCard } from "@/components/ResultCard";
 import { ErrorCard } from "@/components/ErrorCard";
+import { InfoCard } from "@/components/InfoCard";
 import { Card, CardContent } from "@/components/ui/card";
 import { getJobStatus, startRecovery } from "@/lib/api";
 import type { JobStatus, RecoveryRequest } from "@/types/recovery";
@@ -20,6 +21,7 @@ type RecoveryState =
   | { status: "starting" }
   | { status: "polling"; jobId: string; job: JobStatus }
   | { status: "success"; job: JobStatus }
+  | { status: "not_encrypted"; message: string }
   | { status: "failed"; message: string }
   | { status: "error"; message: string };
 
@@ -77,12 +79,26 @@ export default function Home() {
       // Clear any previous outcome before starting a new run.
       setState({ status: "starting" });
       try {
-        const newJobId = await startRecovery(file, request);
-        setState({
-          status: "polling",
-          jobId: newJobId,
-          job: { status: "queued", progress: 0, attempts: 0 },
-        });
+        const res = await startRecovery(file, request);
+        if (!res.isEncrypted) {
+          setState({
+            status: "not_encrypted",
+            message:
+              res.message ??
+              "This PDF is not password protected. No recovery is required.",
+          });
+        } else if (res.jobId) {
+          setState({
+            status: "polling",
+            jobId: res.jobId,
+            job: { status: "queued", progress: 0, attempts: 0 },
+          });
+        } else {
+          setState({
+            status: "error",
+            message: "Failed to start recovery job.",
+          });
+        }
       } catch (error) {
         const message =
           error instanceof Error
@@ -120,6 +136,10 @@ export default function Home() {
 
         {state.status === "success" ? (
           <ResultCard result={state.job} />
+        ) : null}
+
+        {state.status === "not_encrypted" ? (
+          <InfoCard message={state.message} />
         ) : null}
 
         {state.status === "failed" ? (
