@@ -12,6 +12,7 @@ import logging
 import sys
 from pathlib import Path
 
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # --- Static paths -----------------------------------------------------------
@@ -30,18 +31,31 @@ DEFAULT_UPLOAD_DIR: Path = APP_DIR / "uploads"
 
 
 class Settings(BaseSettings):
-    """Runtime settings, overridable via environment or a ``.env`` file.
+    """Runtime settings, overridable via environment or a ``.env`` file."""
 
-    Environment variables are prefixed with ``APP_`` (e.g. ``APP_LOG_LEVEL``).
-    """
-
-    app_name: str = "Secure Document Recovery API"
-    engine_dir: Path = DEFAULT_ENGINE_DIR
-    upload_dir: Path = DEFAULT_UPLOAD_DIR
-    log_level: str = "INFO"
+    app_name: str = Field(
+        "Secure Document Recovery API",
+        validation_alias=AliasChoices("APP_APP_NAME", "APP_NAME"),
+    )
+    engine_dir: Path = Field(
+        DEFAULT_ENGINE_DIR,
+        validation_alias=AliasChoices("APP_ENGINE_DIR", "ENGINE_DIR"),
+    )
+    upload_dir: Path = Field(
+        DEFAULT_UPLOAD_DIR,
+        validation_alias=AliasChoices("APP_UPLOAD_DIR", "UPLOAD_DIRECTORY", "UPLOAD_DIR"),
+    )
+    max_upload_size_mb: int = Field(
+        25,
+        validation_alias=AliasChoices("APP_MAX_UPLOAD_SIZE_MB", "MAX_UPLOAD_SIZE_MB"),
+    )
+    log_level: str = Field(
+        "INFO",
+        validation_alias=AliasChoices("APP_LOG_LEVEL", "LOG_LEVEL"),
+    )
 
     model_config = SettingsConfigDict(
-        env_file=".env", env_prefix="APP_", extra="ignore"
+        env_file=".env", extra="ignore"
     )
 
 

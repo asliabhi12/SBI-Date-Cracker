@@ -1,187 +1,212 @@
-# PDF Date Password Recovery
+# Secure Document Recovery Platform
 
-A simple Python utility to recover the password of **your own password-protected PDF** when you know the password format but **are unsure of the exact birth date**.
-
-The script generates passwords in the following format:
-
-```
-<PHONE_SUFFIX><DDMMYY>
-```
-
-Example:
-
-```
-89990010180
-89990020180
-8999311290
-```
-
-where:
-
-* `89990` is the last digits of a phone number (or any known prefix).
-* `DDMMYY` is every valid calendar date within a specified date range.
-
-The script skips invalid dates automatically (such as `31/02/1985`).
+A production-ready full-stack web application designed for authorized recovery of passwords for password-protected PDFs. The application targets documents where the user knows the password format (`PREFIX + DDMMYY`) but needs to search candidate dates across a given year range.
 
 ---
 
-## Features
-
-* Tries only **valid calendar dates**
-* Customizable phone number prefix
-* Configurable date range
-* Progress indicator
-* Stops immediately when the correct password is found
-* Uses `pikepdf` for PDF authentication
-
----
-
-## Requirements
-
-* Python 3.8+
-* pikepdf
-
-Install dependencies:
-
-```bash
-pip install pikepdf
-```
-
----
-
-## Usage
-
-```bash
-python pdf_date_crack.py protected.pdf
-```
-
-If no file is provided, the script uses:
+## 🏗 Architecture Diagram
 
 ```text
-8743342736531052026.pdf
+┌─────────────────────────────────────────────────────────────┐
+│                      Next.js Frontend                       │
+│             (TypeScript, Tailwind CSS, shadcn/ui)           │
+└──────────────┬──────────────────────────────▲───────────────┘
+               │                              │
+  1. POST /recover (Multipart form)    3. GET /jobs/{jobId} (Polling)
+               │                              │
+┌──────────────▼──────────────────────────────┴───────────────┐
+│                      FastAPI Backend                        │
+│          (Middleware, Logging, Exception Handling)          │
+└──────────────┬──────────────────────────────▲───────────────┘
+               │                              │
+   2. Verify encryption & launch      4. Query live progress
+               │                              │
+┌──────────────▼──────────────┐  ┌────────────┴──────────────┐
+│  Background Worker Thread   ├──►   Thread-safe JobStore    │
+└──────────────┬──────────────┘  └───────────────────────────┘
+               │
+   5. Drive candidate evaluation
+               │
+┌──────────────▼──────────────┐
+│   Phase 1 Recovery Engine   │
+│      (pikepdf driver)       │
+└─────────────────────────────┘
 ```
 
 ---
 
-## Configuration
+## ✨ Features
 
-### Change the phone number prefix
+* **Instant Encryption Detection**: Automatically checks if a PDF is unencrypted upon upload. Returns an immediate informational response without queueing background jobs.
+* **Asynchronous Background Recovery**: Long-running recoveries execute in background threads without blocking HTTP requests.
+* **Live Progress Tracking**: Real-time progress updates (percentage, attempts tried, total keyspace) via 1-second polling.
+* **Transient Storage Cleanup**: Temporary PDF uploads are securely deleted immediately upon job completion or termination.
+* **Production-Grade Observability**: Structured request logging with request ID tracking (`X-Request-ID`), execution timing, and centralized error masking.
+* **Container-Ready**: Multi-stage Dockerfiles and `docker-compose.yml` for effortless orchestration.
 
-```python
-PREFIX = "89990"
+---
+
+## 📡 API Overview
+
+### 1. Check Service Health
+* **`GET /health`**
+  * **Response**: `200 OK` — `{"status": "ok"}`
+
+### 2. Queue Password Recovery Job
+* **`POST /recover`** (Multipart Form)
+  * **Parameters**: `file` (PDF upload), `prefix` (string), `start_year` (int), `end_year` (int)
+  * **Response (Encrypted PDF)**:
+    ```json
+    {
+      "isEncrypted": true,
+      "jobId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
+    }
+    ```
+  * **Response (Unencrypted PDF)**:
+    ```json
+    {
+      "isEncrypted": false,
+      "message": "This PDF is not password protected. No recovery is required."
+    }
+    ```
+
+### 3. Poll Job Status
+* **`GET /jobs/{jobId}`**
+  * **Response (Running)**:
+    ```json
+    {
+      "status": "running",
+      "progress": 45,
+      "attempts": 1825,
+      "total": 4018
+    }
+    ```
+  * **Response (Completed)**:
+    ```json
+    {
+      "status": "completed",
+      "password": "PREFIX150784",
+      "date": "1984-07-15",
+      "attempts": 1650,
+      "elapsed": 1.42
+    }
+    ```
+
+---
+
+## ⚙️ Configuration & Environment Variables
+
+Create `.env` files based on the provided `.env.example` templates.
+
+### Backend Environment Variables (`backend/.env`)
+
+| Variable | Default | Description |
+| :--- | :--- | :--- |
+| `LOG_LEVEL` | `INFO` | Logging verbosity (`DEBUG`, `INFO`, `WARNING`, `ERROR`) |
+| `MAX_UPLOAD_SIZE_MB` | `25` | Maximum allowed upload size in megabytes |
+| `UPLOAD_DIRECTORY` | `app/uploads` | Transient storage path for incoming files |
+| `ENGINE_DIR` | `../pdf-recovery` | Path to the underlying Phase 1 engine |
+
+### Frontend Environment Variables (`frontend/.env.local`)
+
+| Variable | Default | Description |
+| :--- | :--- | :--- |
+| `NEXT_PUBLIC_API_BASE_URL` | `http://localhost:8000` | Base URL of the FastAPI backend service |
+
+---
+
+## 🐳 Docker Setup
+
+Run the entire application stack using Docker Compose:
+
+```bash
+# Build and start services in detached mode
+docker compose up --build -d
+
+# View real-time container logs
+docker compose logs -f
+
+# Stop and remove containers
+docker compose down
 ```
 
-For example, if the password begins with the last five digits of a phone number:
+The services will be accessible at:
+* **Frontend**: [http://localhost:3000](http://localhost:3000)
+* **Backend API Docs**: [http://localhost:8000/docs](http://localhost:8000/docs)
 
+---
+
+## 💻 Local Development
+
+### Backend Setup
+```bash
+# Navigate to backend directory
+cd backend
+
+# Create and activate a virtual environment
+python3 -m venv venv
+source venv/bin/activate
+
+# Install dependencies
+pip install -r requirements.txt -r ../pdf-recovery/requirements.txt
+
+# Start development server
+uvicorn app.main:app --reload --port 8000
 ```
-Phone: xxxxx89990
-Password: 89990010180
+
+### Frontend Setup
+```bash
+# Navigate to frontend directory
+cd frontend
+
+# Install dependencies
+npm install
+
+# Start Next.js development server
+npm run dev
 ```
 
 ---
 
-### Change the date range
+## 🧪 Testing & Verification
 
-```python
-START = date(1980, 1, 1)
-END = date(1990, 1, 1)
+### Run Backend Tests
+```bash
+cd backend
+PYTHONPATH=. pytest
 ```
 
-Modify these values if you know the approximate birth year.
-
-Example:
-
-```python
-START = date(1975, 1, 1)
-END = date(1985, 12, 31)
-```
-
-A smaller search range significantly reduces recovery time.
-
----
-
-## Password Format
-
-The script generates passwords like:
-
-```
-PREFIX + DDMMYY
-```
-
-Example:
-
-```
-89990010180
-89990210180
-8999150784
-```
-
-Where:
-
-```
-DD = Day
-MM = Month
-YY = Last two digits of year
+### Run Frontend Lint & Build
+```bash
+cd frontend
+npm run lint
+npm run build
 ```
 
 ---
 
-## Example Output
+## 🖼 Screenshots Placeholder
 
-```text
-File: protected.pdf
-Format: 89990DDMMYY (1980-01-01 .. 1990-01-01)
-
-Trying 3654 candidate passwords...
-
-...250/3654 tried
-
-[FOUND] Password: 8999150784
-(date 1984-07-15)
-```
+*(Screenshots of the dark/light mode UI, progress bar, and result cards will be added here)*
 
 ---
 
-## How It Works
+## 🗺 Roadmap
 
-1. Generates every valid date in the specified range.
-2. Converts each date into `DDMMYY`.
-3. Appends the configured prefix.
-4. Attempts to open the PDF.
-5. Stops when the correct password is found.
-
----
-
-## Performance
-
-The search speed depends on:
-
-* CPU performance
-* PDF encryption type
-* Storage speed
-
-Searching a few thousand candidate passwords typically completes within a reasonable amount of time on modern hardware.
+- [x] **Phase 1**: Core recovery engine, candidate generator, and CLI utility.
+- [x] **Phase 2**: FastAPI REST wrapper with validation and structured logging.
+- [x] **Phase 3**: Next.js single-page application with responsive shadcn/ui components.
+- [x] **Phase 4**: Asynchronous background jobs, live polling, and unencrypted PDF auto-detection.
+- [x] **Phase 5**: Production readiness (Multi-stage Docker builds, Docker Compose, CI pipeline, centralized exception handling).
 
 ---
 
-## Limitations
+## ⚖️ Legal Notice
 
-This utility only works if the password follows the expected pattern:
-
-```
-<PREFIX><DDMMYY>
-```
-
-If the password format is different, the script will not find it.
+This tool is intended **strictly for recovering passwords to PDF files that you own or are explicitly authorized to access**. Ensure you have explicit authorization before attempting password recovery. Unauthorized access to protected documents is strictly illegal.
 
 ---
 
-## Legal Notice
-
-This tool is intended **only for recovering passwords to PDF files that you own or are explicitly authorized to access**. Ensure you have permission before attempting to recover a password. Unauthorized attempts to access protected documents may violate applicable laws or organizational policies.
-
----
-
-## License
+## 📄 License
 
 MIT License

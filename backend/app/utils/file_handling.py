@@ -22,10 +22,22 @@ logger = get_logger()
 _CHUNK_SIZE = 1024 * 1024
 
 
-def _save_stream(source: IO[bytes], destination: Path) -> None:
-    """Stream ``source`` to ``destination`` in fixed-size chunks."""
+def _save_stream(source: IO[bytes], destination: Path, max_bytes: int) -> None:
+    """Stream ``source`` to ``destination`` in fixed-size chunks while checking max size limit."""
+    written = 0
     with destination.open("wb") as out:
-        shutil.copyfileobj(source, out, length=_CHUNK_SIZE)
+        while True:
+            chunk = source.read(_CHUNK_SIZE)
+            if not chunk:
+                break
+            written += len(chunk)
+            if written > max_bytes:
+                out.close()
+                destination.unlink(missing_ok=True)
+                raise ValueError(
+                    f"File size exceeds maximum allowed limit of {settings.max_upload_size_mb} MB."
+                )
+            out.write(chunk)
 
 
 @contextmanager
@@ -64,7 +76,8 @@ def persist_upload(upload: UploadFile) -> Path:
     """
     suffix = Path(upload.filename or "").suffix or ".pdf"
     target = settings.upload_dir / f"{uuid.uuid4().hex}{suffix}"
-    _save_stream(upload.file, target)
+    max_bytes = settings.max_upload_size_mb * 1024 * 1024
+    _save_stream(upload.file, target, max_bytes)
     logger.info(
         "Upload received: %s (%d bytes)", upload.filename, target.stat().st_size
     )
