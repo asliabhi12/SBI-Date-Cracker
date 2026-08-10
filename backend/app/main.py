@@ -87,14 +87,15 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
 
 
 # Enable CORS for the frontend
+cors_origins = [o.strip() for o in settings.allowed_origins.split(",") if o.strip()]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:3000",
-    ],
+    allow_origins=cors_origins if cors_origins else ["*"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
 
 app.include_router(recovery_router)

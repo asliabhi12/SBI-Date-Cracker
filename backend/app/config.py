@@ -53,6 +53,11 @@ class Settings(BaseSettings):
         "INFO",
         validation_alias=AliasChoices("APP_LOG_LEVEL", "LOG_LEVEL"),
     )
+    allowed_origins: str = Field(
+        "*",
+        validation_alias=AliasChoices("APP_ALLOWED_ORIGINS", "ALLOWED_ORIGINS"),
+    )
+
 
     model_config = SettingsConfigDict(
         env_file=".env", extra="ignore"
